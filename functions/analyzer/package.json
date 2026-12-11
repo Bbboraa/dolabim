@@ -1,0 +1,22 @@
+{
+  "name": "dolabim-analyzer",
+  "version": "1.0.0",
+  "description": "Dolabım clothing photo analyzer (AWS Lambda, S3 trigger)",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\"",
+    "package": "node scripts/package.mjs"
+  },
+  "dependencies": {
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/client-ssm": "^3.1189.0"
+  }
+}
