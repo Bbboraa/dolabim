@@ -209,6 +209,10 @@ export function createApp({ verifyAccessToken, store, storage, callbackSecret, c
       const item = await loadItem(req.user.id, req.params.id);
       await storage.remove([item.originalKey, item.thumbnailKey]);
       await store.deleteItem(req.user.id, item.id);
+      const outfits = await store.listOutfits(req.user.id);
+      await Promise.all(
+        outfits.filter((outfit) => outfit.itemIds.includes(item.id)).map((outfit) => store.deleteOutfit(req.user.id, outfit.id)),
+      );
       res.status(204).end();
     }),
   );

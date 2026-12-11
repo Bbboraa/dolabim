@@ -255,6 +255,20 @@ describe('outfits', () => {
     assert.equal(removed.status, 204);
   });
 
+  it('removes saved outfits that contain a deleted item', async () => {
+    const { app } = buildTestApp();
+    const { top, bottom, shoes, coat } = await wardrobe(app);
+    await request(app).post('/api/outfits').set(auth()).send({ name: 'Kazaklı', itemIds: [top.id, bottom.id, shoes.id] });
+    await request(app).post('/api/outfits').set(auth()).send({ name: 'Montlu', itemIds: [coat.id, bottom.id] });
+    const removed = await request(app).delete(`/api/items/${top.id}`).set(auth());
+    assert.equal(removed.status, 204);
+    const listed = await request(app).get('/api/outfits').set(auth());
+    assert.deepEqual(
+      listed.body.outfits.map((outfit) => outfit.name),
+      ['Montlu'],
+    );
+  });
+
   it('refuses outfits with items of another user', async () => {
     const { app } = buildTestApp();
     const { top } = await wardrobe(app);
