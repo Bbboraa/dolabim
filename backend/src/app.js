@@ -61,7 +61,7 @@ export function createApp({ verifyAccessToken, store, storage, callbackSecret, c
     }),
   );
 
-  app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
+  app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
   app.post(
     '/internal/processed',

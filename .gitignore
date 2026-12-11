@@ -39,3 +39,4 @@ Thumbs.db
 # Topic research (local only)
 research_notes/
 reports/
+.build/

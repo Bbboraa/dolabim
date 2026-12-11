@@ -44,7 +44,7 @@ describe('authentication', () => {
 
   it('answers health checks without a token', async () => {
     const { app } = buildTestApp();
-    const response = await request(app).get('/healthz');
+    const response = await request(app).get('/health');
     assert.equal(response.status, 200);
   });
 });
