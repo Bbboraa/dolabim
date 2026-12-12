@@ -1,11 +1,9 @@
-# Dependencies & builds
 node_modules/
 dist/
 build/
 coverage/
 *.zip
 
-# Environment & secrets — never commit
 .env
 .env.*
 !.env.example
@@ -15,7 +13,6 @@ credentials*.json
 service-account*.json
 *-sa.json
 
-# Terraform
 .terraform/
 *.tfstate
 *.tfstate.*
@@ -26,17 +23,14 @@ crash.log
 !*.tfvars.example
 .terraform.lock.hcl.bak
 
-# Firebase
 .firebase/
 firebase-debug.log
 
-# OS / editor
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
 
-# Topic research (local only)
 research_notes/
 reports/
 .build/
