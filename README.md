@@ -222,7 +222,22 @@ Everything is sized to stay inside the free tiers. Cloud Run, Lambda and Firesto
 
 **Estimated monthly cost: USD 0.** Budget alerts of USD 5 per month are set on both clouds.
 
-_Billing screenshots for AWS and GCP: to be added._
+Google Cloud billing report for December 2026 (TRY 0.00, free trial credit untouched):
+
+![Google Cloud billing report](docs/images/gcp-billing.jpg)
+
+AWS Cost Explorer for 1 to 12 December 2026, every service at USD 0:
+
+```text
+$ aws ce get-cost-and-usage --time-period Start=2026-12-01,End=2026-12-13 \
+    --granularity MONTHLY --metrics UnblendedCost --group-by Type=DIMENSION,Key=SERVICE
+AWS Glue                            0
+AWS Key Management Service          0
+Amazon Simple Notification Service  0
+Amazon Simple Queue Service         0
+Amazon Simple Storage Service       0
+Tax                                 0
+```
 
 ## Contributions
 
