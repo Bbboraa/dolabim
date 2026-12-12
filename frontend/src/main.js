@@ -1,9 +1,13 @@
+import '@fontsource-variable/inter';
+import '@fontsource-variable/fraunces';
+import '@fontsource-variable/fraunces/wght-italic.css';
 import './styles.css';
 import { ApiError, createApi, uploadToStorage } from './api.js';
 import { initAnalytics, track } from './analytics.js';
 import { createAuth } from './auth.js';
 import { clear, h } from './dom.js';
 import { CATEGORY_LABELS, CATEGORY_ORDER, SEASON_LABELS, missingMessage, relativeDay, textColorFor } from './labels.js';
+import { burst, countUp, enableParallax, enableTilt, enter, moveIndicator, playIntro } from './motion.js';
 
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const POLL_INTERVAL_MS = 2000;
@@ -33,6 +37,7 @@ const state = {
   outfits: null,
   stats: null,
   polling: new Set(),
+  justReady: new Set(),
 };
 
 function toast(message, kind = 'info') {
@@ -81,8 +86,22 @@ function colorChip(color, extra) {
 }
 
 function setView(view) {
+  if (state.view === view) return;
   state.view = view;
-  renderShell();
+  const nav = document.querySelector('.tabs');
+  if (!nav) {
+    renderShell();
+    return;
+  }
+  for (const tab of nav.querySelectorAll('.tab')) {
+    const active = tab.dataset.view === view;
+    tab.classList.toggle('tab-active', active);
+    if (active) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
+  moveIndicator(nav);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  renderView();
 }
 
 function upsertItem(item) {
@@ -112,6 +131,8 @@ async function pollItem(id) {
         if (local?.localPreview) URL.revokeObjectURL(local.localPreview);
         upsertItem({ ...item, localPreview: null });
         if (item.status === 'ready') {
+          state.justReady.add(id);
+          setTimeout(() => state.justReady.delete(id), 2500);
           toast(`${item.name || CATEGORY_LABELS[item.category]}: renk bulundu → ${item.primaryColor?.name}`, 'success');
         } else {
           toast(`Fotoğraf işlenemedi: ${item.error || 'bilinmeyen hata'}`, 'error');
@@ -139,39 +160,110 @@ async function ensurePalette() {
   return state.palette;
 }
 
+const STAGE_PIECES = [
+  { shape: 'top', name: 'Lacivert', hex: '#25314f', label: 'Kazak', tone: 'dark' },
+  { shape: 'bottom', name: 'Bej', hex: '#d6bf9b', label: 'Pantolon', tone: 'light' },
+  { shape: 'shoe', name: 'Beyaz', hex: '#f3efe6', label: 'Ayakkabı', tone: 'light' },
+];
+
+const GARMENT_PATHS = {
+  top: 'M31 16 L42 10 Q50 19 58 10 L69 16 L88 33 L77 46 L69 40 L69 90 L31 90 L31 40 L23 46 L12 33 Z',
+  bottom: 'M30 8 L70 8 L75 92 L56 92 L50 38 L44 92 L25 92 Z',
+  shoe: 'M10 64 Q12 49 25 47 L40 45 Q48 56 62 58 L82 62 Q91 64 91 74 L91 78 L10 78 Z',
+};
+
+function garment(shape, fill) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  svg.setAttribute('class', 'garment');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', GARMENT_PATHS[shape]);
+  path.setAttribute('fill', fill);
+  path.setAttribute('stroke', 'rgb(0 0 0 / 14%)');
+  path.setAttribute('stroke-width', '1.2');
+  path.setAttribute('stroke-linejoin', 'round');
+  svg.append(path);
+  return svg;
+}
+
+function landingStage() {
+  const stage = h(
+    'div',
+    { class: 'stage', 'aria-hidden': 'true' },
+    h('div', { class: 'stage-glow' }),
+    STAGE_PIECES.map((piece, index) =>
+      h(
+        'div',
+        { class: `look look-${index + 1}`, style: { '--i': index } },
+        h('div', { class: `look-photo look-photo-${piece.tone}` }, garment(piece.shape, piece.hex), h('span', { class: 'scan' })),
+        h('div', { class: 'look-chip' }, h('span', { class: 'dot dot-sm', style: { background: piece.hex } }), h('strong', {}, piece.name), h('small', {}, piece.hex.toUpperCase())),
+        h('span', { class: 'look-label' }, piece.label),
+      ),
+    ),
+    h('div', { class: 'float-pill pill-weather' }, h('span', { class: 'pill-icon' }, '⛅'), h('div', {}, h('strong', {}, '18°C'), h('small', {}, 'Antalya'))),
+    h('div', { class: 'float-pill pill-match' }, h('span', { class: 'pill-icon' }, '✨'), h('div', {}, h('strong', {}, 'Renk uyumu'), h('small', {}, 'Lacivert + Bej + Beyaz'))),
+  );
+  return stage;
+}
+
 function renderLanding(error) {
+  const words = ['Sabah', '“ne giysem?”', 'derdine', 'son.'];
+  const stage = landingStage();
   clear(
     root,
     h(
       'main',
       { class: 'landing' },
+      h('div', { class: 'aurora', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
+      h('div', { class: 'grain', 'aria-hidden': 'true' }),
       h(
         'section',
-        { class: 'landing-card' },
-        h('div', { class: 'brand brand-large' }, h('span', { class: 'brand-mark' }, 'D'), 'Dolabım'),
-        h('h1', {}, 'Sabah “ne giysem?” derdine son.'),
+        { class: 'hero' },
         h(
-          'p',
-          { class: 'lead' },
-          'Kıyafetlerinin fotoğrafını yükle; renkleri otomatik bulalım, havaya ve renk uyumuna göre sana kombin önerelim.',
+          'div',
+          { class: 'hero-copy' },
+          h('div', { class: 'brand brand-large reveal', style: { '--i': 0 } }, h('span', { class: 'brand-mark' }, 'D'), 'Dolabım'),
+          h('p', { class: 'eyebrow reveal', style: { '--i': 1 } }, 'Kişisel dijital gardırobun'),
+          h(
+            'h1',
+            { class: 'headline' },
+            words.map((word, index) => [h(index === 1 ? 'em' : 'span', { class: 'word', style: { '--i': index + 2 } }, word), ' ']),
+          ),
+          h(
+            'p',
+            { class: 'lead reveal', style: { '--i': 6 } },
+            'Kıyafetlerinin fotoğrafını yükle; renklerini bulutta saniyeler içinde bulalım, havaya ve renk uyumuna göre sana kombin önerelim.',
+          ),
+          h(
+            'div',
+            { class: 'cta reveal', style: { '--i': 7 } },
+            h(
+              'button',
+              { class: 'btn btn-primary btn-large btn-shine', onclick: () => auth.signIn().catch(handleError) },
+              h('span', { class: 'ms-logo', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')),
+              'Microsoft ile giriş yap',
+            ),
+            h('span', { class: 'secure muted small' }, '🔒 Fotoğrafların yalnızca sende, kilitli depoda.'),
+          ),
+          error ? h('p', { class: 'form-error' }, error) : null,
+          h(
+            'ol',
+            { class: 'steps' },
+            [
+              ['📸', 'Çek', 'Kıyafetini fotoğrafla'],
+              ['🎨', 'Analiz', 'Renk bulutta bulunur'],
+              ['✨', 'Giy', 'Havaya göre kombin'],
+            ].map(([emoji, title, text], index) =>
+              h('li', { class: 'reveal', style: { '--i': 8 + index } }, h('span', { class: 'step-icon' }, emoji), h('div', {}, h('strong', {}, title), h('span', {}, text))),
+            ),
+          ),
         ),
-        h(
-          'ul',
-          { class: 'features' },
-          h('li', {}, h('strong', {}, '📸 Fotoğrafla ekle'), h('span', {}, 'Renk analizi birkaç saniyede bulutta yapılır.')),
-          h('li', {}, h('strong', {}, '🌤️ Havaya göre öneri'), h('span', {}, 'Antalya’nın anlık hava durumuna göre kombin.')),
-          h('li', {}, h('strong', {}, '📊 Dolap istatistikleri'), h('span', {}, 'Hiç giymediğin parçaları keşfet.')),
-        ),
-        h(
-          'button',
-          { class: 'btn btn-primary btn-large', onclick: () => auth.signIn().catch(handleError) },
-          h('span', { class: 'ms-logo', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')),
-          'Microsoft ile giriş yap',
-        ),
-        error ? h('p', { class: 'form-error' }, error) : null,
+        stage,
       ),
     ),
   );
+  enableParallax(stage);
 }
 
 function renderShell() {
@@ -184,12 +276,14 @@ function renderShell() {
       h(
         'nav',
         { class: 'tabs', 'aria-label': 'Bölümler' },
+        h('span', { class: 'tab-indicator', 'aria-hidden': 'true' }),
         VIEWS.map((view) =>
           h(
             'button',
             {
               class: `tab ${state.view === view.id ? 'tab-active' : ''}`,
               'aria-current': state.view === view.id ? 'page' : null,
+              dataset: { view: view.id },
               onclick: () => setView(view.id),
             },
             h('span', { 'aria-hidden': 'true' }, view.icon),
@@ -208,7 +302,10 @@ function renderShell() {
     h('main', { id: 'view', class: 'view' }),
   );
   renderView();
+  requestAnimationFrame(() => moveIndicator(document.querySelector('.tabs')));
 }
+
+window.addEventListener('resize', () => moveIndicator(document.querySelector('.tabs')));
 
 function renderView() {
   const container = document.getElementById('view');
@@ -221,9 +318,18 @@ function loading(text = 'Yükleniyor…') {
   return h('div', { class: 'loading' }, h('span', { class: 'spinner' }), text);
 }
 
+function skeletonGrid(count = 6) {
+  return h(
+    'div',
+    { class: 'grid' },
+    Array.from({ length: count }, () => h('div', { class: 'card skeleton' }, h('div', { class: 'card-image shimmer' }), h('div', { class: 'card-body' }, h('span', { class: 'line shimmer' }), h('span', { class: 'line line-short shimmer' })))),
+  );
+}
+
 function renderWardrobe(container) {
   if (!state.itemsLoaded) {
-    clear(container, loading());
+    clear(container, h('div', { class: 'view-head' }, h('div', {}, h('h2', {}, 'Dolabım'), h('p', { class: 'muted' }, 'Yükleniyor…'))), skeletonGrid());
+    enter(container, 'wardrobe-loading');
     loadItems().then(renderView).catch(handleError);
     return;
   }
@@ -267,21 +373,31 @@ function renderWardrobe(container) {
           h('p', { class: 'muted' }, 'İpucu: Kıyafeti düz ve açık renkli bir zemine serip yukarıdan çek; renk daha doğru bulunur.'),
           h('button', { class: 'btn btn-primary', onclick: openUploadDialog }, 'İlk fotoğrafı ekle'),
         )
-      : h('div', { class: 'grid' }, visible.map(itemCard)),
+      : h('div', { class: 'grid' }, visible.map((item, index) => itemCard(item, index))),
   );
+  enter(container, `wardrobe-${state.filter}`);
 }
 
-function itemCard(item) {
+function itemCard(item, index = 0) {
   const image = item.thumbnailUrl || item.localPreview;
   const processing = item.status === 'processing';
   const failed = item.status === 'failed';
+  const revealed = state.justReady.has(item.id);
   return h(
     'button',
-    { class: `card ${processing ? 'card-processing' : ''}`, onclick: () => openItemDialog(item.id) },
+    {
+      class: `card ${processing ? 'card-processing' : ''} ${revealed ? 'card-reveal' : ''}`,
+      style: { '--i': Math.min(index, 12), '--tint': item.primaryColor?.hex || 'transparent' },
+      dataset: { tilt: '' },
+      onclick: () => openItemDialog(item.id),
+    },
     h(
       'div',
       { class: 'card-image' },
       image ? h('img', { src: image, alt: item.name || CATEGORY_LABELS[item.category], loading: 'lazy' }) : h('div', { class: 'card-placeholder' }, '👕'),
+      processing ? h('span', { class: 'scan' }) : null,
+      revealed ? h('span', { class: 'reveal-ring' }) : null,
+      h('span', { class: 'glare' }),
       processing ? h('div', { class: 'card-overlay' }, h('span', { class: 'spinner' }), 'Renk analiz ediliyor…') : null,
       failed ? h('div', { class: 'card-overlay card-overlay-error' }, 'Görsel okunamadı') : null,
     ),
@@ -465,7 +581,7 @@ async function openItemDialog(id) {
       h(
         'div',
         { class: 'actions-right' },
-        h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => markWorn([item.id]).then(closeDialog) }, '✓ Bugün giydim'),
+        h('button', { type: 'button', class: 'btn btn-ghost', onclick: (event) => markWorn([item.id], event.currentTarget).then(closeDialog) }, '✓ Bugün giydim'),
         h('button', { type: 'submit', class: 'btn btn-primary' }, 'Kaydet'),
       ),
     ),
@@ -504,7 +620,8 @@ async function deleteItem(item) {
   }
 }
 
-async function markWorn(ids) {
+async function markWorn(ids, origin) {
+  burst(origin);
   try {
     for (const id of ids) {
       const { item } = await api.markWorn(id);
@@ -552,10 +669,10 @@ function weatherCard(weather) {
   );
 }
 
-function outfitPiece(item) {
+function outfitPiece(item, index = 0) {
   return h(
     'div',
-    { class: 'piece' },
+    { class: 'piece', style: { '--i': index }, dataset: { tilt: '' } },
     h('div', { class: 'piece-image' }, item.thumbnailUrl ? h('img', { src: item.thumbnailUrl, alt: item.name || CATEGORY_LABELS[item.category] }) : h('div', { class: 'card-placeholder' }, '👕')),
     h('div', { class: 'piece-label' }, h('small', { class: 'muted' }, CATEGORY_LABELS[item.category]), h('span', {}, item.name || item.primaryColor?.name || '')),
     item.primaryColor ? colorChip(item.primaryColor) : null,
@@ -568,7 +685,8 @@ function renderToday(container) {
     return;
   }
   if (state.suggesting && !state.suggestion) {
-    clear(container, h('div', { class: 'view-head' }, h('h2', {}, 'Bugün ne giysem?')), loading('Kombin hazırlanıyor…'));
+    clear(container, h('div', { class: 'view-head' }, h('h2', {}, 'Bugün ne giysem?')), h('div', { class: 'thinking' }, h('div', { class: 'thinking-orbs' }, h('i'), h('i'), h('i')), h('p', {}, 'Hava durumuna bakılıyor, renkler eşleştiriliyor…')));
+    enter(container, 'today-loading');
     return;
   }
   const { outfit, missing, weather } = state.suggestion;
@@ -578,16 +696,16 @@ function renderToday(container) {
     outfit
       ? h(
           'section',
-          { class: 'outfit' },
+          { class: `outfit ${state.suggesting ? 'outfit-busy' : ''}` },
           outfit.outerwearAdded ? h('p', { class: 'note' }, '🧥 Hava serin, kombine dış giyim ekledim.') : null,
-          h('div', { class: 'pieces' }, outfit.items.map(outfitPiece)),
+          h('div', { class: 'pieces' }, outfit.items.map((item, index) => outfitPiece(item, index))),
           outfit.rules.length ? h('div', { class: 'rules' }, h('h4', {}, 'Neden bu kombin?'), h('ul', {}, outfit.rules.map((rule) => h('li', {}, rule)))) : null,
           h(
             'div',
             { class: 'outfit-actions' },
             h('button', { class: 'btn btn-ghost', disabled: state.suggesting, onclick: requestSuggestion }, state.suggesting ? 'Hazırlanıyor…' : '🔄 Başka öner'),
             h('button', { class: 'btn btn-ghost', onclick: () => openSaveOutfitDialog(outfit.items) }, '💾 Kombini kaydet'),
-            h('button', { class: 'btn btn-primary', onclick: () => markWorn(outfit.items.map((item) => item.id)) }, '✓ Bugün bunu giydim'),
+            h('button', { class: 'btn btn-primary', onclick: (event) => markWorn(outfit.items.map((item) => item.id), event.currentTarget) }, '✓ Bugün bunu giydim'),
           ),
         )
       : h(
@@ -599,6 +717,7 @@ function renderToday(container) {
           h('button', { class: 'btn btn-primary', onclick: () => setView('wardrobe') }, 'Dolabıma git'),
         ),
   );
+  enter(container, `today-${outfit ? outfit.items.map((item) => item.id).join('-') : 'missing'}`);
 }
 
 function openSaveOutfitDialog(items) {
@@ -631,6 +750,7 @@ function openSaveOutfitDialog(items) {
 function renderOutfits(container) {
   if (!state.outfits) {
     clear(container, h('div', { class: 'view-head' }, h('h2', {}, 'Kombinlerim')), loading());
+    enter(container, 'outfits-loading');
     api
       .listOutfits()
       .then(({ outfits }) => {
@@ -655,10 +775,10 @@ function renderOutfits(container) {
       : h(
           'div',
           { class: 'outfit-list' },
-          state.outfits.map((outfit) =>
+          state.outfits.map((outfit, index) =>
             h(
               'article',
-              { class: 'outfit-card' },
+              { class: 'outfit-card', style: { '--i': Math.min(index, 12) } },
               h('div', { class: 'outfit-card-head' }, h('h3', {}, outfit.name || 'Kombin'), h('small', { class: 'muted' }, new Date(outfit.createdAt).toLocaleDateString('tr-TR'))),
               h('div', { class: 'mini-pieces' }, outfit.items.map((item) => (item.thumbnailUrl ? h('img', { src: item.thumbnailUrl, alt: item.name || CATEGORY_LABELS[item.category], title: item.name || CATEGORY_LABELS[item.category] }) : null))),
               h(
@@ -670,12 +790,13 @@ function renderOutfits(container) {
                 'div',
                 { class: 'outfit-card-actions' },
                 h('button', { class: 'btn btn-danger-ghost btn-small', onclick: () => deleteOutfit(outfit) }, 'Sil'),
-                h('button', { class: 'btn btn-ghost btn-small', onclick: () => markWorn(outfit.items.map((item) => item.id)) }, '✓ Bugün giydim'),
+                h('button', { class: 'btn btn-ghost btn-small', onclick: (event) => markWorn(outfit.items.map((item) => item.id), event.currentTarget) }, '✓ Bugün giydim'),
               ),
             ),
           ),
         ),
   );
+  enter(container, `outfits-${state.outfits.length}`);
 }
 
 async function deleteOutfit(outfit) {
@@ -689,11 +810,11 @@ async function deleteOutfit(outfit) {
   }
 }
 
-function bar(label, value, max, color, caption) {
+function bar(label, value, max, color, caption, index = 0) {
   const width = max && value ? Math.max(4, Math.round((value / max) * 100)) : 0;
   return h(
     'div',
-    { class: 'bar-row' },
+    { class: 'bar-row', style: { '--i': index } },
     h('span', { class: 'bar-label' }, label),
     h('span', { class: 'bar-track' }, h('span', { class: 'bar-fill', style: { width: `${width}%`, background: color } })),
     h('span', { class: 'bar-value' }, caption ?? value),
@@ -703,6 +824,7 @@ function bar(label, value, max, color, caption) {
 function renderStats(container) {
   if (!state.stats) {
     clear(container, h('div', { class: 'view-head' }, h('h2', {}, 'İstatistikler')), loading());
+    enter(container, 'stats-loading');
     api
       .stats()
       .then((stats) => {
@@ -724,18 +846,22 @@ function renderStats(container) {
     h(
       'div',
       { class: 'tiles' },
-      h('div', { class: 'tile' }, h('span', { class: 'tile-value' }, stats.total), h('span', { class: 'muted' }, 'parça')),
-      h('div', { class: 'tile' }, h('span', { class: 'tile-value' }, stats.colors.length), h('span', { class: 'muted' }, 'farklı renk')),
-      h('div', { class: 'tile' }, h('span', { class: 'tile-value' }, `%${wornShare}`), h('span', { class: 'muted' }, 'en az bir kez giyildi')),
-      h('div', { class: 'tile' }, h('span', { class: 'tile-value' }, stats.neverWorn.length), h('span', { class: 'muted' }, 'hiç giyilmedi')),
+      [
+        [stats.total, '', 'parça'],
+        [stats.colors.length, '', 'farklı renk'],
+        [wornShare, '%', 'en az bir kez giyildi'],
+        [stats.neverWorn.length, '', 'hiç giyilmedi'],
+      ].map(([value, prefix, caption], index) =>
+        h('div', { class: 'tile', style: { '--i': index } }, h('span', { class: 'tile-value', dataset: { count: value, prefix } }, `${prefix}${value}`), h('span', { class: 'muted' }, caption)),
+      ),
     ),
     stats.total === 0
       ? h('div', { class: 'empty' }, h('div', { class: 'empty-icon' }, '📊'), h('h3', {}, 'Henüz veri yok'), h('p', { class: 'muted' }, 'Fotoğraf ekledikçe istatistiklerin burada görünecek.'))
       : h(
           'div',
           { class: 'panels' },
-          h('section', { class: 'panel' }, h('h3', {}, 'Renk dağılımı'), stats.colors.map((color) => bar(h('span', { class: 'bar-name' }, colorDot(color, 'sm'), color.name), color.count, maxColor, color.hex, `%${color.percent}`))),
-          h('section', { class: 'panel' }, h('h3', {}, 'Kategoriler'), CATEGORY_ORDER.map((category) => bar(CATEGORY_LABELS[category], stats.categories[category], maxCategory, 'var(--accent)'))),
+          h('section', { class: 'panel' }, h('h3', {}, 'Renk dağılımı'), stats.colors.map((color, index) => bar(h('span', { class: 'bar-name' }, colorDot(color, 'sm'), color.name), color.count, maxColor, color.hex, `%${color.percent}`, index))),
+          h('section', { class: 'panel' }, h('h3', {}, 'Kategoriler'), CATEGORY_ORDER.map((category, index) => bar(CATEGORY_LABELS[category], stats.categories[category], maxCategory, 'var(--accent-gradient)', undefined, index))),
           h(
             'section',
             { class: 'panel' },
@@ -752,11 +878,14 @@ function renderStats(container) {
           ),
         ),
   );
+  if (enter(container, 'stats')) countUp(container);
 }
 
 async function start() {
   initAnalytics();
-  clear(root, h('div', { class: 'boot' }, loading('Dolabım açılıyor…')));
+  enableTilt(root);
+  playIntro();
+  clear(root, h('div', { class: 'boot' }, h('span', { class: 'brand-mark brand-pulse' }, 'D'), h('span', {}, 'Dolabım açılıyor…')));
   try {
     const { user, justSignedIn } = await auth.start();
     if (!user) {
