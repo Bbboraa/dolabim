@@ -349,8 +349,8 @@ This is a one-person project.
 ## Tear down
 
 ```bash
-cd infra/app && terraform destroy
-cd ../bootstrap && terraform destroy
+terraform -chdir=infra/app destroy
+terraform -chdir=infra/bootstrap destroy
 ```
 
 The state bucket `foto-album-f8ixg-tfstate` cannot be deleted by `terraform destroy` (it holds the state and has `force_destroy` turned off), so the bootstrap destroy ends with an error on that one resource. Remove the bucket by hand at the very end with `gcloud storage rm -r gs://foto-album-f8ixg-tfstate`. The Firebase default hosting site (`foto-album-f8ixg`) and the budgets are removed when the GCP project is deleted.
