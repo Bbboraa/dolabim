@@ -66,3 +66,7 @@ output "site_origins" {
 output "local_site_origin" {
   value = var.local_site_origin
 }
+
+output "ga_measurement_id" {
+  value = data.google_firebase_web_app_config.site.measurement_id
+}

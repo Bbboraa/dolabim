@@ -1,0 +1,135 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  GCP_WORKLOAD_IDENTITY_PROVIDER: projects/585344014113/locations/global/workloadIdentityPools/github/providers/github-oidc
+  GCP_SERVICE_ACCOUNT: github-deployer@foto-album-f8ixg.iam.gserviceaccount.com
+  AWS_ROLE_ARN: arn:aws:iam::174685924025:role/dolabim-github-deployer
+  AWS_REGION: eu-north-1
+  TF_VERSION: 1.17.3
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  infrastructure:
+    name: Terraform apply
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      web_config: ${{ steps.outputs.outputs.web_config }}
+      api_service: ${{ steps.outputs.outputs.api_service }}
+      repository: ${{ steps.outputs.outputs.repository }}
+      region: ${{ steps.outputs.outputs.region }}
+      site: ${{ steps.outputs.outputs.site }}
+      project: ${{ steps.outputs.outputs.project }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Package Lambda
+        working-directory: functions/analyzer
+        run: npm ci --no-audit --no-fund && npm run package
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Apply
+        working-directory: infra/app
+        run: |
+          terraform init -input=false
+          terraform apply -input=false -auto-approve -no-color
+      - id: outputs
+        name: Read outputs
+        working-directory: infra/app
+        run: |
+          {
+            echo "web_config=$(terraform output -json web_config)"
+            echo "api_service=$(terraform output -raw api_service_name)"
+            echo "repository=$(terraform output -raw artifact_repository)"
+            echo "region=$(terraform output -raw gcp_region)"
+            echo "site=$(terraform output -raw firebase_site_id)"
+            echo "project=$(terraform output -raw gcp_project_id)"
+          } >> "$GITHUB_OUTPUT"
+
+  api:
+    name: Deploy API to Cloud Run
+    needs: infrastructure
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE: ${{ needs.infrastructure.outputs.repository }}/api:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Build and push image
+        run: |
+          gcloud auth configure-docker "${{ needs.infrastructure.outputs.region }}-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" backend
+          docker push "$IMAGE"
+      - name: Deploy
+        run: |
+          gcloud run deploy "${{ needs.infrastructure.outputs.api_service }}" \
+            --image "$IMAGE" \
+            --region "${{ needs.infrastructure.outputs.region }}" \
+            --project "${{ needs.infrastructure.outputs.project }}" \
+            --quiet
+      - name: Smoke test
+        run: |
+          url=$(gcloud run services describe "${{ needs.infrastructure.outputs.api_service }}" --region "${{ needs.infrastructure.outputs.region }}" --project "${{ needs.infrastructure.outputs.project }}" --format='value(status.url)')
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 "$url/health"
+
+  web:
+    name: Deploy site to Firebase Hosting
+    needs: [infrastructure, api]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build
+        working-directory: frontend
+        env:
+          WEB_CONFIG: ${{ needs.infrastructure.outputs.web_config }}
+        run: |
+          npm ci --no-audit --no-fund
+          node -e 'for (const [k, v] of Object.entries(JSON.parse(process.env.WEB_CONFIG))) console.log(`${k}=${v}`)' > .env.production.local
+          npm run build
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+      - name: Deploy
+        run: npx --yes firebase-tools@15 deploy --only "hosting:${{ needs.infrastructure.outputs.site }}" --project "${{ needs.infrastructure.outputs.project }}" --non-interactive

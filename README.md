@@ -1,0 +1,240 @@
+# Dolabım
+
+**Dolabım** ("my wardrobe" in Turkish) is a personal digital wardrobe and outfit assistant. You photograph your clothes and the app finds the colour of each piece. It then suggests an outfit for today from your own wardrobe, based on the current weather in Antalya and on which colours go together.
+
+It is a multi-cloud term project. The site, API and database run on **Google Cloud**, photo storage and image analysis run on **AWS**, and sign-in uses **Microsoft Entra ID**.
+
+| | |
+|---|---|
+| Live site | https://dolabim-4d79d5.web.app |
+| API | https://dolabim-api-liaviwayiq-ew.a.run.app (`/health` is public, everything under `/api` needs an Entra token) |
+| Demo video | _link to be added_ |
+
+## Features
+
+- **Sign in with Microsoft.** The API checks each request's Entra ID token: its signature, issuer, audience and scope.
+- **Add clothes with a photo.** The browser uploads the photo straight to a private S3 bucket. An AWS Lambda function then makes a thumbnail and finds the three dominant colours. Colours from the edges of the photo are treated as background and skipped, so a navy jumper on a white wall comes out as "Lacivert" (navy), not white.
+- **Turkish colour names.** Each colour is matched to the nearest of 24 Turkish colour names. The user can correct a wrong colour by hand.
+- **"Bugün ne giysem?" (what should I wear today?).** The API reads the live weather from Open-Meteo, picks the season, and scores combinations of top, bottom and shoes using colour-harmony rules. When it is cold it adds outerwear.
+- **Saved outfits and "worn today" tracking.**
+- **Statistics:** colour and category distribution, the most-worn pieces and the never-worn ones.
+- **Google Analytics 4** with custom events (see [Analytics](#analytics)).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    user([User's browser])
+
+    subgraph Microsoft
+        entra[Entra ID<br/>app registration]
+    end
+
+    subgraph GCP[Google Cloud · europe-west1]
+        hosting[Firebase Hosting<br/>static site]
+        run[Cloud Run<br/>dolabim-api · Node.js]
+        fs[(Firestore)]
+        sm[Secret Manager<br/>HMAC key]
+        ar[Artifact Registry]
+    end
+
+    subgraph AWS[AWS · eu-north-1]
+        s3[(S3 bucket<br/>private)]
+        lambda[Lambda<br/>dolabim-analyzer]
+        ssm[SSM Parameter Store<br/>HMAC key]
+    end
+
+    ga[Google Analytics 4]
+    meteo[Open-Meteo<br/>weather API]
+
+    user -- sign in --> entra
+    user -- HTML/JS --> hosting
+    user -- REST + Bearer token --> run
+    user -- presigned POST upload --> s3
+    user -- events --> ga
+    run -- verify token via JWKS --> entra
+    run --> fs
+    run --> sm
+    run -- presigned URLs via STS web identity --> s3
+    run --> meteo
+    s3 -- ObjectCreated uploads/ --> lambda
+    lambda -- thumbnails/ --> s3
+    lambda --> ssm
+    lambda -- signed callback --> run
+    ar -. image .-> run
+```
+
+### What happens when a photo is uploaded
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant API as Cloud Run API
+    participant S3 as S3 (private)
+    participant L as Lambda
+    participant DB as Firestore
+
+    B->>API: POST /api/items (Entra token)
+    API->>DB: item { status: processing }
+    API-->>B: presigned POST (5 min, image only, max 10 MB)
+    B->>S3: upload uploads/{user}/{item}.jpg
+    S3->>L: ObjectCreated event
+    L->>S3: read photo, write thumbnails/{user}/{item}.webp
+    L->>L: dominant colours (centre crop, background removed)
+    L->>API: POST /internal/processed (HMAC-SHA256 + timestamp)
+    API->>DB: item { status: ready, colors }
+    B->>API: GET /api/items/{id} (polling)
+    API-->>B: colours + 5-minute presigned thumbnail URL
+```
+
+### Why each cloud
+
+| Need | Cloud | Reason |
+|---|---|---|
+| Static site | GCP (Firebase Hosting) | Free tier, global CDN and HTTPS with no setup. |
+| API | GCP (Cloud Run) | Runs the container on demand and scales to zero, so it costs nothing when idle. |
+| Database | GCP (Firestore) | Serverless document store, works well with per-user data (`users/{id}/items`), free daily quota. |
+| Photo storage | AWS (S3) | Private bucket. Browser uploads go straight to S3 with presigned POST policies, so large files never pass through the API. |
+| Event-driven processing | AWS (Lambda) | S3 `ObjectCreated` events invoke the function with no polling or queue. The function runs on arm64 (Graviton), which is cheaper. |
+| Sign-in | Microsoft Entra ID | Required by the assignment. One app registration serves both the SPA and the API scope. |
+
+## Security
+
+- **No long-lived keys anywhere.**
+  - **GitHub Actions** reaches GCP through Workload Identity Federation and AWS through an IAM OIDC provider.
+  - **Cloud Run** reaches AWS by sending its Google-signed identity token to `sts:AssumeRoleWithWebIdentity`. The AWS role trusts only that one service account (`aud`, `sub`) and that one token audience.
+- **Token check:** Every `/api` call needs an Entra ID v2 access token. The API checks the signature against Microsoft's JWKS, plus the issuer (this tenant only), the audience (the API's client id) and the scope `access_as_user`.
+- **Per-user isolation:** Each user can only read and change documents under their own id. Tests cover this.
+- **S3:**
+  - Public access is fully blocked, and a bucket policy denies any request that does not use TLS.
+  - Uploads must match a 5-minute presigned POST policy that fixes the key, the content type and a 10 MB limit.
+  - Photos are only ever shown through 5-minute presigned GET URLs.
+- **Signed Lambda callback:** Lambda signs its result with HMAC-SHA256 over a timestamp and the body. The API rejects bad signatures and anything older than 5 minutes. The shared key is random, created by Terraform, and stored in GCP Secret Manager and AWS SSM (SecureString); it is never in the repository.
+- **Firestore rules** deny all direct client access. Only the API's service account can use the database.
+- **CORS** on both the API and the bucket allows only the site's own origins.
+- **Least privilege:** Each workload has its own service account or role with only the permissions it needs.
+
+## Analytics
+
+GA4 (measurement id `G-WVEKF4T8W3`) is loaded only when the id is set at build time. Custom events:
+
+| Event | When | Parameters |
+|---|---|---|
+| `upload_item` | A photo was uploaded | `category`, `season`, `file_type`, `file_size_kb` |
+| `generate_outfit` | An outfit was suggested | `temperature`, `weather`, `season`, `item_count`, `score`, `outerwear_added` |
+| `save_outfit` | An outfit was saved | `item_count` |
+| `correct_color` | The user fixed a colour by hand | `color` |
+| `login` | Sign-in finished | `method` |
+
+To see events live in **GA4 → Admin → DebugView**, add `?ga_debug` to the site URL.
+
+## Repository layout
+
+```
+backend/              Express 5 API (Cloud Run), Dockerfile, tests
+functions/analyzer/   S3-triggered Lambda: thumbnail + colour analysis (sharp), tests, packaging script
+frontend/             Vite + vanilla JS site, MSAL sign-in, GA4, tests
+infra/bootstrap/      Terraform: state bucket, CI identities (GCP WIF, AWS OIDC), service accounts, Entra app, Firebase
+infra/app/            Terraform: S3, Lambda, SSM, IAM, Firestore + rules, Secret Manager, Artifact Registry, Cloud Run
+.github/workflows/    CI (tests + terraform plan) and deploy pipelines
+docs/                 Resources that had to be created by hand, with reasons
+firebase.json         Hosting config (SPA rewrite, cache and security headers)
+```
+
+### API
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/health` | Liveness check (public) |
+| GET | `/api/me` | Signed-in user |
+| GET | `/api/palette` | The 24 Turkish colour names |
+| GET | `/api/items` | List the wardrobe |
+| POST | `/api/items` | Create an item, returns a presigned upload |
+| GET / PATCH / DELETE | `/api/items/:id` | Read, edit (name, category, season, colour) or delete one item |
+| POST | `/api/items/:id/worn` | Mark an item as worn today |
+| GET | `/api/outfits/suggest` | Weather- and colour-aware outfit suggestion |
+| GET / POST | `/api/outfits` | List or save outfits |
+| DELETE | `/api/outfits/:id` | Delete a saved outfit |
+| GET | `/api/stats` | Wardrobe statistics |
+| POST | `/internal/processed` | Lambda callback (HMAC-signed, not for browsers) |
+
+## Infrastructure as code
+
+All cloud resources are Terraform. The few exceptions are listed in [docs/manual-resources.md](docs/manual-resources.md). The state lives in a versioned GCS bucket (`foto-album-f8ixg-tfstate`).
+
+| Stack | Applied by | Contents |
+|---|---|---|
+| `infra/bootstrap` | An administrator, once, from a laptop | State bucket, GitHub OIDC for GCP and AWS, service accounts, Entra app registration, Firebase project, web app and hosting site |
+| `infra/app` | GitHub Actions on every merge to `main` | Everything the app runs on |
+
+The two stacks are separate because CI cannot create its own identity. The app stack reads the bootstrap outputs through `terraform_remote_state`.
+
+## CI/CD
+
+| Workflow | Trigger | Steps |
+|---|---|---|
+| `ci.yml` | Pull request to `main` | Unit tests for all three packages, frontend build, `terraform fmt -check`, `validate` and `plan` for `infra/app`. The plan summary is added to the run page. |
+| `deploy.yml` | Push to `main` | Tests, then `terraform apply` (also ships new Lambda code), then build and push the API image and deploy it to Cloud Run with a smoke test, then build the site with the values from Terraform outputs and deploy it to Firebase Hosting. |
+
+GitHub stores no secrets. Both workflows sign in through OIDC, and the identifiers they need (provider path, service account, role ARN) are public values written in the workflow files.
+
+## Running locally
+
+Requirements: Node.js 24.
+
+```bash
+cd backend && npm ci && npm test
+cd functions/analyzer && npm ci && npm test
+cd frontend && npm ci && npm test
+```
+
+To run the site against the deployed API, copy `frontend/.env.example` to `frontend/.env.local` and fill in the values from `terraform output web_config` in `infra/app`. Then:
+
+```bash
+cd frontend && npm run dev
+```
+
+The site opens on http://localhost:5173. This address is registered as a redirect URI in Entra.
+
+## Deploying from scratch
+
+1. Create a GCP project with billing, an AWS account and an Entra tenant. Add budget alerts (see `docs/manual-resources.md`).
+2. Sign in locally: `gcloud auth application-default login`, `aws login`, `az login --allow-no-subscriptions`.
+3. Add Firebase to the GCP project once in the Firebase console. Accepting the Firebase terms can only be done by a person.
+4. `cd infra/bootstrap && terraform init && terraform apply`
+5. `cd functions/analyzer && npm ci && npm run package`, then `cd infra/app && terraform init && terraform apply`
+6. Push to `main`. From then on the deploy workflow builds and ships the API image, the Lambda code and the site.
+
+## Cost
+
+Everything is sized to stay inside the free tiers. Cloud Run, Lambda and Firestore all scale to zero.
+
+| Service | Free tier | Expected use during the term |
+|---|---|---|
+| Cloud Run | 2 M requests, 180k vCPU-s per month | A few thousand requests |
+| Firestore | 50k reads, 20k writes per day, 1 GiB | Hundreds per day |
+| Firebase Hosting | 10 GB storage, 360 MB/day transfer | Site is about 0.4 MB |
+| Artifact Registry | 0.5 GB | Cleanup policy keeps the last 3 images |
+| Secret Manager | 6 active secret versions | 1 |
+| S3 | 5 GB, 20k GET, 2k PUT (free plan) | Under 100 MB |
+| Lambda | 1 M requests, 400k GB-s per month | Under 1k invocations of about 1 s |
+| SSM Parameter Store | Standard parameters are free | 1 |
+
+**Estimated monthly cost: USD 0.** Budget alerts of USD 5 per month are set on both clouds.
+
+_Billing screenshots for AWS and GCP: to be added._
+
+## Contributions
+
+| Member | Work |
+|---|---|
+| _Name_ | _To be added_ |
+
+## Tear down
+
+```bash
+cd infra/app && terraform destroy
+cd ../bootstrap && terraform destroy
+```
+
+The Firebase default hosting site (`foto-album-f8ixg`) and the budgets are removed when the GCP project is deleted.

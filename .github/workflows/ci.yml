@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GCP_WORKLOAD_IDENTITY_PROVIDER: projects/585344014113/locations/global/workloadIdentityPools/github/providers/github-oidc
+  GCP_SERVICE_ACCOUNT: github-deployer@foto-album-f8ixg.iam.gserviceaccount.com
+  AWS_ROLE_ARN: arn:aws:iam::174685924025:role/dolabim-github-deployer
+  AWS_REGION: eu-north-1
+  TF_VERSION: 1.17.3
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  terraform-plan:
+    name: Terraform plan
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Package Lambda
+        working-directory: functions/analyzer
+        run: npm ci --no-audit --no-fund && npm run package
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Format check
+        run: terraform fmt -check -recursive infra
+      - name: Init and validate
+        working-directory: infra/app
+        run: terraform init -input=false && terraform validate
+      - name: Plan
+        working-directory: infra/app
+        run: |
+          terraform plan -input=false -no-color -lock=false -out=tfplan | tee plan.txt
+          {
+            echo '## Terraform plan (infra/app)'
+            echo '```'
+            grep -E '^(Plan:|No changes|  # )' plan.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

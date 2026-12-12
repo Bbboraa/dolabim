@@ -28,3 +28,9 @@ locals {
     "https://${local.site_id}.firebaseapp.com",
   ]
 }
+
+data "google_firebase_web_app_config" "site" {
+  provider   = google-beta
+  project    = var.project_id
+  web_app_id = google_firebase_web_app.site.app_id
+}
