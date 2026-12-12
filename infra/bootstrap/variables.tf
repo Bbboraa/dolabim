@@ -39,3 +39,9 @@ variable "local_site_origin" {
   type        = string
   default     = "http://localhost:5173"
 }
+
+variable "github_immutable_subject" {
+  description = "Repository part of the GitHub OIDC subject when the repository uses immutable subjects (owner@id/name@id)."
+  type        = string
+  default     = "Bbboraa@210423437/dolabim@1493329064"
+}
