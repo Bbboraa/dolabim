@@ -13,7 +13,7 @@ It is a multi-cloud term project. The site, API and database run on **Google Clo
 ## Features
 
 - **Sign in with Microsoft.** The API checks each request's Entra ID token: its signature, issuer, audience and scope.
-- **Add clothes with a photo.** The browser uploads the photo straight to a private S3 bucket. An AWS Lambda function then makes a thumbnail and finds the three dominant colours. Colours from the edges of the photo are treated as background and skipped, so a navy jumper on a white wall comes out as "Lacivert" (navy), not white.
+- **Add clothes with a photo.** The browser uploads the photo straight to a private S3 bucket. An AWS Lambda function then makes a thumbnail and finds up to three dominant colours. Colours from the edges of the photo are treated as background and skipped, so a navy jumper on a white wall comes out as "Lacivert" (navy), not white.
 - **Turkish colour names.** Each colour is matched to the nearest of 24 Turkish colour names. The user can correct a wrong colour by hand.
 - **"Bugün ne giysem?" (what should I wear today?).** The API reads the live weather from Open-Meteo, picks the season, and scores combinations of top, bottom and shoes using colour-harmony rules. When it is cold it adds outerwear.
 - **Saved outfits and "worn today" tracking.**
@@ -23,10 +23,11 @@ It is a multi-cloud term project. The site, API and database run on **Google Clo
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
     user([User's browser])
+    ga[Google Analytics 4]
 
-    subgraph Microsoft
+    subgraph MS[Microsoft]
         entra[Entra ID<br/>app registration]
     end
 
@@ -35,7 +36,7 @@ flowchart LR
         run[Cloud Run<br/>dolabim-api · Node.js]
         fs[(Firestore)]
         sm[Secret Manager<br/>HMAC key]
-        ar[Artifact Registry]
+        ar[Artifact Registry<br/>API image]
     end
 
     subgraph AWS[AWS · eu-north-1]
@@ -44,48 +45,71 @@ flowchart LR
         ssm[SSM Parameter Store<br/>HMAC key]
     end
 
-    ga[Google Analytics 4]
     meteo[Open-Meteo<br/>weather API]
 
-    user -- sign in --> entra
-    user -- HTML/JS --> hosting
-    user -- REST + Bearer token --> run
-    user -- presigned POST upload --> s3
-    user -- events --> ga
-    run -- verify token via JWKS --> entra
+    user -- "1 sign in" --> entra
+    user -- "2 load site" --> hosting
+    user -- "3 REST + Bearer token" --> run
+    user -- "4 presigned POST upload" --> s3
+    user -. events .-> ga
+    run -- check token via JWKS --> entra
     run --> fs
-    run --> sm
-    run -- presigned URLs via STS web identity --> s3
-    run --> meteo
-    s3 -- ObjectCreated uploads/ --> lambda
-    lambda -- thumbnails/ --> s3
-    lambda --> ssm
-    lambda -- signed callback --> run
+    sm -- secret env var --> run
     ar -. image .-> run
+    run -- weather --> meteo
+    run -- "presigned URLs (STS web identity)" --> s3
+    s3 -- "5 ObjectCreated uploads/" --> lambda
+    ssm --> lambda
+    lambda -- thumbnails/ --> s3
+    lambda -- "6 HMAC-signed callback" --> run
 ```
 
 ### What happens when a photo is uploaded
 
 ```mermaid
 sequenceDiagram
+    autonumber
     participant B as Browser
     participant API as Cloud Run API
-    participant S3 as S3 (private)
-    participant L as Lambda
     participant DB as Firestore
+    participant S3 as S3
+    participant L as Lambda
+    participant SSM as SSM
 
-    B->>API: POST /api/items (Entra token)
-    API->>DB: item { status: processing }
-    API-->>B: presigned POST (5 min, image only, max 10 MB)
-    B->>S3: upload uploads/{user}/{item}.jpg
-    S3->>L: ObjectCreated event
-    L->>S3: read photo, write thumbnails/{user}/{item}.webp
-    L->>L: dominant colours (centre crop, background removed)
-    L->>API: POST /internal/processed (HMAC-SHA256 + timestamp)
-    API->>DB: item { status: ready, colors }
-    B->>API: GET /api/items/{id} (polling)
-    API-->>B: colours + 5-minute presigned thumbnail URL
+    B->>API: POST /api/items
+    API->>DB: item: processing
+    API-->>B: presigned POST
+    B->>S3: upload photo
+    S3->>L: ObjectCreated
+    L->>S3: read photo
+    L->>L: thumbnail + colours
+    L->>S3: write thumbnail
+    L->>SSM: read HMAC key
+    L->>API: signed callback
+    API->>API: check signature
+    API->>DB: item: ready + colours
+    loop every 2 s
+        B->>API: GET /api/items/{id}
+    end
+    API-->>B: colours + thumbnail URL
 ```
+
+1. The browser sends the category, season and file type with the user's Entra token.
+2. The API saves the item in Firestore under `users/{id}/items` with `status: processing`.
+3. The API answers with a presigned POST that is valid for 5 minutes, fixes the key `uploads/{user}/{item}.{jpg,png,webp}` and the content type (JPEG, PNG or WEBP), and allows at most 10 MB.
+4. The browser uploads the photo straight to the private bucket. The photo never passes through the API.
+5. S3 sends an `ObjectCreated` event for the `uploads/` prefix and Lambda starts.
+6. Lambda reads the photo and turns it the right way up from its EXIF data.
+7. It makes a 300 px WEBP thumbnail. It takes the average colour of the photo's border as the background, groups the centre 60 % of the photo into five colour clusters with k-means, drops the clusters that are close to the background colour or cover less than 5 %, and keeps the largest three.
+8. It writes the thumbnail to `thumbnails/{user}/{item}.webp`.
+9. It reads the shared HMAC key from SSM Parameter Store (SecureString) and keeps it for later calls.
+10. It posts the result to `/internal/processed` with an HMAC-SHA256 signature over a timestamp and the body. A 5xx answer is retried up to three times.
+11. The API checks the signature and that the timestamp is at most 5 minutes from its own clock.
+12. It names each colour with the nearest of 24 Turkish colour names and sets `status: ready`.
+13. Meanwhile the browser asks for the item every 2 seconds while it is still processing.
+14. It gets the colours and a presigned thumbnail URL that expires after 15 minutes.
+
+If the file is over 10 MB or cannot be read as an image, Lambda sends `status: failed` with a Turkish error message instead, and the card shows that message.
 
 ### Why each cloud
 
@@ -108,8 +132,8 @@ sequenceDiagram
 - **S3:**
   - Public access is fully blocked, and a bucket policy denies any request that does not use TLS.
   - Uploads must match a 5-minute presigned POST policy that fixes the key, the content type and a 10 MB limit.
-  - Photos are only ever shown through 5-minute presigned GET URLs.
-- **Signed Lambda callback:** Lambda signs its result with HMAC-SHA256 over a timestamp and the body. The API rejects bad signatures and anything older than 5 minutes. The shared key is random, created by Terraform, and stored in GCP Secret Manager and AWS SSM (SecureString); it is never in the repository.
+  - Photos are only ever shown through presigned GET URLs that expire after 15 minutes.
+- **Signed Lambda callback:** Lambda signs its result with HMAC-SHA256 over a timestamp and the body. The API rejects a bad signature and any timestamp more than 5 minutes away from its own clock. The shared key is random, created by Terraform, and stored in GCP Secret Manager and AWS SSM (SecureString); it is never in the repository.
 - **Firestore rules** deny all direct client access. Only the API's service account can use the database.
 - **CORS** on both the API and the bucket allows only the site's own origins.
 - **Least privilege:** Each workload has its own service account or role with only the permissions it needs.
@@ -137,7 +161,7 @@ frontend/             Vite + vanilla JS site, MSAL sign-in, GA4, tests
 infra/bootstrap/      Terraform: state bucket, CI identities (GCP WIF, AWS OIDC), service accounts, Entra app, Firebase
 infra/app/            Terraform: S3, Lambda, SSM, IAM, Firestore + rules, Secret Manager, Artifact Registry, Cloud Run
 .github/workflows/    CI (tests + terraform plan) and deploy pipelines
-docs/                 Resources that had to be created by hand, with reasons
+docs/                 Resources that had to be created by hand, with reasons; billing screenshots
 firebase.json         Hosting config (SPA rewrite, cache and security headers)
 ```
 
@@ -199,7 +223,7 @@ The site opens on http://localhost:5173. This address is registered as a redirec
 ## Deploying from scratch
 
 1. Create a GCP project with billing, an AWS account and an Entra tenant. Add budget alerts (see `docs/manual-resources.md`).
-2. Sign in locally: `gcloud auth application-default login`, `aws login`, `az login --allow-no-subscriptions`.
+2. Sign in locally: `gcloud auth application-default login`, `aws login --region eu-north-1`, `az login --allow-no-subscriptions`.
 3. Add Firebase to the GCP project once in the Firebase console. Accepting the Firebase terms can only be done by a person.
 4. `cd infra/bootstrap && terraform init && terraform apply`
 5. `cd functions/analyzer && npm ci && npm run package`, then `cd infra/app && terraform init && terraform apply`
@@ -220,7 +244,7 @@ Everything is sized to stay inside the free tiers. Cloud Run, Lambda and Firesto
 | Lambda | 1 M requests, 400k GB-s per month | Under 1k invocations of about 1 s |
 | SSM Parameter Store | Standard parameters are free | 1 |
 
-**Estimated monthly cost: USD 0.** Budget alerts of USD 5 per month are set on both clouds.
+**Estimated monthly cost: USD 0.** Budget alerts of about USD 5 per month are set on both clouds (AWS USD 5, GCP TRY 250).
 
 Google Cloud billing report for December 2026 (TRY 0.00, free trial credit untouched):
 
@@ -258,4 +282,4 @@ cd infra/app && terraform destroy
 cd ../bootstrap && terraform destroy
 ```
 
-The Firebase default hosting site (`foto-album-f8ixg`) and the budgets are removed when the GCP project is deleted.
+The state bucket `foto-album-f8ixg-tfstate` cannot be deleted by `terraform destroy` (it holds the state and has `force_destroy` turned off), so the bootstrap destroy ends with an error on that one resource. Remove the bucket by hand at the very end with `gcloud storage rm -r gs://foto-album-f8ixg-tfstate`. The Firebase default hosting site (`foto-album-f8ixg`) and the budgets are removed when the GCP project is deleted.
