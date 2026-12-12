@@ -72,29 +72,44 @@ sequenceDiagram
     participant B as Browser
     participant API as Cloud Run API
     participant DB as Firestore
-    participant S3 as S3 (private)
+    participant S3 as S3
     participant L as Lambda
-    participant SSM as SSM Parameter Store
+    participant SSM as SSM
 
-    B->>API: POST /api/items with Entra token
-    API->>DB: save item (status: processing)
-    API-->>B: presigned POST (5 min, JPEG/PNG/WEBP, max 10 MB)
-    B->>S3: upload uploads/{user}/{item}.{jpg,png,webp}
-    S3->>L: ObjectCreated event
-    L->>S3: read the photo
-    L->>L: 300 px WEBP thumbnail, up to 3 colours from the centre 60 %, background colour dropped
-    L->>S3: write thumbnails/{user}/{item}.webp
-    L->>SSM: read the HMAC key (cached after the first call)
-    L->>API: POST /internal/processed, HMAC-SHA256 over timestamp + body
-    API->>API: check signature and timestamp (at most 5 min apart)
-    API->>DB: status: ready, colours named in Turkish
-    loop every 2 s while status is processing
+    B->>API: POST /api/items
+    API->>DB: item: processing
+    API-->>B: presigned POST
+    B->>S3: upload photo
+    S3->>L: ObjectCreated
+    L->>S3: read photo
+    L->>L: thumbnail + colours
+    L->>S3: write thumbnail
+    L->>SSM: read HMAC key
+    L->>API: signed callback
+    API->>API: check signature
+    API->>DB: item: ready + colours
+    loop every 2 s
         B->>API: GET /api/items/{id}
     end
-    API-->>B: item with colours and a 15-minute presigned thumbnail URL
+    API-->>B: colours + thumbnail URL
 ```
 
-If the file is over 10 MB or cannot be read as an image, Lambda sends `status: failed` with a Turkish error message instead, and the card shows it. The callback is retried up to three times when the API answers with a 5xx error.
+1. The browser sends the category, season and file type with the user's Entra token.
+2. The API saves the item in Firestore under `users/{id}/items` with `status: processing`.
+3. The API answers with a presigned POST that is valid for 5 minutes, fixes the key `uploads/{user}/{item}.{jpg,png,webp}` and the content type (JPEG, PNG or WEBP), and allows at most 10 MB.
+4. The browser uploads the photo straight to the private bucket. The photo never passes through the API.
+5. S3 sends an `ObjectCreated` event for the `uploads/` prefix and Lambda starts.
+6. Lambda reads the photo and turns it the right way up from its EXIF data.
+7. It makes a 300 px WEBP thumbnail. It takes the average colour of the photo's border as the background, runs k-means on the centre 60 % of the photo, drops the background-coloured cluster and keeps up to three colours.
+8. It writes the thumbnail to `thumbnails/{user}/{item}.webp`.
+9. It reads the shared HMAC key from SSM Parameter Store (SecureString) and keeps it for later calls.
+10. It posts the result to `/internal/processed` with an HMAC-SHA256 signature over a timestamp and the body. A 5xx answer is retried up to three times.
+11. The API checks the signature and that the timestamp is at most 5 minutes from its own clock.
+12. It names each colour with the nearest of 24 Turkish colour names and sets `status: ready`.
+13. Meanwhile the browser asks for the item every 2 seconds while it is still processing.
+14. It gets the colours and a presigned thumbnail URL that expires after 15 minutes.
+
+If the file is over 10 MB or cannot be read as an image, Lambda sends `status: failed` with a Turkish error message instead, and the card shows that message.
 
 ### Why each cloud
 
