@@ -1,7 +1,8 @@
 import { config } from './config.js';
 
 let enabled = false;
-const debug = new URLSearchParams(location.search).has('ga_debug');
+if (new URLSearchParams(location.search).has('ga_debug')) sessionStorage.setItem('dolabim.gaDebug', '1');
+const debug = sessionStorage.getItem('dolabim.gaDebug') === '1';
 
 function withDebug(params) {
   return debug ? { ...params, debug_mode: true } : params;
