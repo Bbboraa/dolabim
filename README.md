@@ -204,30 +204,101 @@ GitHub stores no secrets. Both workflows sign in through OIDC, and the identifie
 
 ## Running locally
 
-Requirements: Node.js 24.
+Requirements: Node.js 24. Run every command from the repository root.
 
 ```bash
-cd backend && npm ci && npm test
-cd functions/analyzer && npm ci && npm test
-cd frontend && npm ci && npm test
+npm --prefix backend ci && npm --prefix backend test
+npm --prefix functions/analyzer ci && npm --prefix functions/analyzer test
+npm --prefix frontend ci && npm --prefix frontend test
 ```
 
-To run the site against the deployed API, copy `frontend/.env.example` to `frontend/.env.local` and fill in the values from `terraform output web_config` in `infra/app`. Then:
+To run the site against the deployed API, copy `frontend/.env.example` to `frontend/.env.local` and fill in the values from `terraform -chdir=infra/app output web_config`. Then:
 
 ```bash
-cd frontend && npm run dev
+npm --prefix frontend run dev
 ```
 
 The site opens on http://localhost:5173. This address is registered as a redirect URI in Entra.
 
 ## Deploying from scratch
 
+### Prerequisites
+
+| Tool | Version | Used for |
+|---|---|---|
+| Node.js | 24 | Tests, building the site and packaging the Lambda |
+| Terraform | 1.9 or later | Both stacks |
+| Google Cloud CLI (`gcloud`) | current | Signing in to GCP for Terraform |
+| AWS CLI | 2.32 or later (for `aws login`) | Signing in to AWS for Terraform |
+| Azure CLI (`az`) | current | Signing in to Entra for Terraform |
+| GitHub CLI (`gh`) | optional | Reading the repository IDs in step 2 |
+
+The Firebase CLI is not installed separately; the deploy workflow runs it with `npx`.
+
+### 1. Accounts and sign-in
+
 1. Create a GCP project with billing, an AWS account and an Entra tenant. Add budget alerts (see `docs/manual-resources.md`).
-2. Sign in locally: `gcloud auth application-default login`, `aws login --region eu-north-1`, `az login --allow-no-subscriptions`.
-3. Add Firebase to the GCP project once in the Firebase console. Accepting the Firebase terms can only be done by a person.
-4. `cd infra/bootstrap && terraform init && terraform apply`
-5. `cd functions/analyzer && npm ci && npm run package`, then `cd infra/app && terraform init && terraform apply`
-6. Push to `main`. From then on the deploy workflow builds and ships the API image, the Lambda code and the site.
+2. Add Firebase to the GCP project once in the Firebase console. Accepting the Firebase terms can only be done by a person.
+3. Sign in from the repository root:
+
+```bash
+gcloud auth login
+gcloud auth application-default login
+aws login --region eu-north-1
+az login --allow-no-subscriptions
+```
+
+### 2. Values to change for another account
+
+The values below are tied to this deployment. None of them is a secret, but they must point to your own accounts. Terraform backend blocks cannot use variables, so the state bucket name appears in three places.
+
+| File | Setting | Set it to |
+|---|---|---|
+| `infra/bootstrap/variables.tf` | `project_id` | Your GCP project ID |
+| `infra/bootstrap/variables.tf` | `aws_account_id` | Your AWS account ID |
+| `infra/bootstrap/variables.tf` | `entra_tenant_id` | Your Entra tenant ID (`az account show --query tenantId -o tsv`) |
+| `infra/bootstrap/variables.tf` | `github_repository` | `owner/name` of your repository |
+| `infra/bootstrap/variables.tf` | `github_immutable_subject` | `owner@OWNER_ID/name@REPO_ID`; read the IDs with `gh api repos/OWNER/NAME --jq '.owner.id, .id'` |
+| `infra/bootstrap/variables.tf` | `gcp_region`, `aws_region` | Change only if you use other regions |
+| `infra/bootstrap/backend.tf` | `bucket` | `<project_id>-tfstate` |
+| `infra/app/versions.tf` | `bucket` in `backend "gcs"` and in `terraform_remote_state` | `<project_id>-tfstate` |
+| `.github/workflows/ci.yml`, `.github/workflows/deploy.yml` | `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_SERVICE_ACCOUNT`, `AWS_ROLE_ARN` | Bootstrap outputs `github_workload_identity_provider`, `github_deployer_service_account`, `github_aws_role_arn` (after step 3) |
+| `firebase.json` | `hosting.site` | Bootstrap output `firebase_site_id` (after step 3) |
+
+### 3. Bootstrap stack and the state bucket
+
+The bootstrap stack creates the bucket that stores Terraform state, so the bucket does not exist yet at the first `terraform init`. The first apply therefore uses local state and then moves it into the bucket:
+
+```bash
+mv infra/bootstrap/backend.tf infra/bootstrap/backend.tf.off
+terraform -chdir=infra/bootstrap init
+terraform -chdir=infra/bootstrap apply
+mv infra/bootstrap/backend.tf.off infra/bootstrap/backend.tf
+terraform -chdir=infra/bootstrap init -migrate-state
+```
+
+Answer `yes` when Terraform asks to copy the state to the bucket, then delete the local `infra/bootstrap/terraform.tfstate*` files. Later runs need only `terraform -chdir=infra/bootstrap apply`.
+
+Print the values for the workflow files and `firebase.json`:
+
+```bash
+terraform -chdir=infra/bootstrap output
+```
+
+### 4. App stack
+
+```bash
+npm --prefix functions/analyzer ci
+npm --prefix functions/analyzer run package
+terraform -chdir=infra/app init
+terraform -chdir=infra/app apply
+```
+
+The first apply runs Cloud Run with a placeholder image. The deploy workflow replaces it with the real API image.
+
+### 5. First deploy
+
+Commit the changed values and push to `main`. From then on the deploy workflow builds and ships the API image, the Lambda code and the site on every merge.
 
 ## Cost
 
@@ -278,8 +349,8 @@ This is a one-person project.
 ## Tear down
 
 ```bash
-cd infra/app && terraform destroy
-cd ../bootstrap && terraform destroy
+terraform -chdir=infra/app destroy
+terraform -chdir=infra/bootstrap destroy
 ```
 
 The state bucket `foto-album-f8ixg-tfstate` cannot be deleted by `terraform destroy` (it holds the state and has `force_destroy` turned off), so the bootstrap destroy ends with an error on that one resource. Remove the bucket by hand at the very end with `gcloud storage rm -r gs://foto-album-f8ixg-tfstate`. The Firebase default hosting site (`foto-album-f8ixg`) and the budgets are removed when the GCP project is deleted.
