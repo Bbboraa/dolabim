@@ -3,8 +3,14 @@ import { h } from './dom.js';
 export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function playIntro() {
-  if (reducedMotion() || sessionStorage.getItem('dolabim.intro')) return;
-  sessionStorage.setItem('dolabim.intro', '1');
+  let seen = false;
+  try {
+    seen = Boolean(localStorage.getItem('dolabim.intro'));
+    if (!seen) localStorage.setItem('dolabim.intro', '1');
+  } catch {
+    seen = true;
+  }
+  if (seen || reducedMotion()) return;
   const overlay = h(
     'div',
     { class: 'intro', 'aria-hidden': 'true' },
@@ -14,7 +20,7 @@ export function playIntro() {
   );
   document.body.append(overlay);
   requestAnimationFrame(() => requestAnimationFrame(() => overlay.classList.add('intro-open')));
-  setTimeout(() => overlay.remove(), 2100);
+  setTimeout(() => overlay.remove(), 1200);
 }
 
 export function enter(container, key) {
@@ -64,23 +70,20 @@ export function burst(origin) {
   const layer = h('div', { class: 'burst', 'aria-hidden': 'true' });
   layer.style.left = `${rect.left + rect.width / 2}px`;
   layer.style.top = `${rect.top + rect.height / 2}px`;
-  const glyphs = ['✨', '👕', '✦', '👟', '✧', '🧥', '✨', '👖', '✦', '✧', '⭐', '✨'];
-  glyphs.forEach((glyph, index) => {
-    const angle = (index / glyphs.length) * Math.PI * 2 + Math.random() * 0.4;
+  const shapes = ['spark', 'dot', 'diamond', 'dot', 'spark', 'diamond', 'dot', 'spark', 'diamond', 'dot', 'spark', 'dot'];
+  shapes.forEach((shape, index) => {
+    const angle = (index / shapes.length) * Math.PI * 2 + Math.random() * 0.4;
     const distance = 70 + Math.random() * 70;
     layer.append(
-      h(
-        'span',
-        {
-          style: {
-            '--dx': `${Math.cos(angle) * distance}px`,
-            '--dy': `${Math.sin(angle) * distance - 30}px`,
-            '--rot': `${Math.round(Math.random() * 120 - 60)}deg`,
-            '--delay': `${Math.round(Math.random() * 120)}ms`,
-          },
+      h('span', {
+        class: `burst-${shape} burst-tone-${index % 3}`,
+        style: {
+          '--dx': `${Math.cos(angle) * distance}px`,
+          '--dy': `${Math.sin(angle) * distance - 30}px`,
+          '--rot': `${Math.round(Math.random() * 120 - 60)}deg`,
+          '--delay': `${Math.round(Math.random() * 120)}ms`,
         },
-        glyph,
-      ),
+      }),
     );
   });
   document.body.append(layer);
