@@ -100,7 +100,7 @@ sequenceDiagram
 4. The browser uploads the photo straight to the private bucket. The photo never passes through the API.
 5. S3 sends an `ObjectCreated` event for the `uploads/` prefix and Lambda starts.
 6. Lambda reads the photo and turns it the right way up from its EXIF data.
-7. It makes a 300 px WEBP thumbnail. It takes the average colour of the photo's border as the background, runs k-means on the centre 60 % of the photo, drops the background-coloured cluster and keeps up to three colours.
+7. It makes a 300 px WEBP thumbnail. It takes the average colour of the photo's border as the background, groups the centre 60 % of the photo into five colour clusters with k-means, drops the clusters that are close to the background colour or cover less than 5 %, and keeps the largest three.
 8. It writes the thumbnail to `thumbnails/{user}/{item}.webp`.
 9. It reads the shared HMAC key from SSM Parameter Store (SecureString) and keeps it for later calls.
 10. It posts the result to `/internal/processed` with an HMAC-SHA256 signature over a timestamp and the body. A 5xx answer is retried up to three times.
