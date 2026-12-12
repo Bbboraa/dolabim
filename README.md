@@ -249,7 +249,7 @@ This is a one-person project.
 
 | Member | Work |
 |---|---|
-| [Bbboraa](https://github.com/Bbboraa) | Everything: architecture, backend API, Lambda analyzer, web front end, Terraform, CI/CD, Entra ID and GA4 setup, testing, documentation and the demo video |
+| Murat Bora Çakmak ([Bbboraa](https://github.com/Bbboraa)) | Everything: architecture, backend API, Lambda analyzer, web front end, Terraform, CI/CD, Entra ID and GA4 setup, testing, documentation and the demo video |
 
 ## Tear down
 
