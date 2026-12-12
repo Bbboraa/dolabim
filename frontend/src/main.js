@@ -9,7 +9,8 @@ import { createAuth } from './auth.js';
 import { clear, h } from './dom.js';
 import { icon, weatherIcon } from './icons.js';
 import { CATEGORY_LABELS, CATEGORY_ORDER, SEASON_LABELS, missingMessage, relativeDay, textColorFor } from './labels.js';
-import { burst, countUp, enableParallax, enableTilt, enter, moveIndicator, playIntro } from './motion.js';
+import { burst, countUp, enableTilt, enter, moveIndicator, playIntro, reducedMotion } from './motion.js';
+import { landing, wordmark } from './landing.js';
 import { currentTheme, themeLabel, toggleTheme } from './theme.js';
 
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -205,8 +206,9 @@ function setView(view) {
     else tab.removeAttribute('aria-current');
   }
   moveIndicator(nav);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-  renderView();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  if (document.startViewTransition && !reducedMotion()) document.startViewTransition(renderView);
+  else renderView();
 }
 
 function upsertItem(item) {
@@ -265,111 +267,9 @@ async function ensurePalette() {
   return state.palette;
 }
 
-const STAGE_PIECES = [
-  { shape: 'top', name: 'Lacivert', hex: '#25314f', label: 'Kazak', tone: 'dark' },
-  { shape: 'bottom', name: 'Bej', hex: '#d6bf9b', label: 'Pantolon', tone: 'light' },
-  { shape: 'shoe', name: 'Beyaz', hex: '#f3efe6', label: 'Ayakkabı', tone: 'light' },
-];
-
-const GARMENT_PATHS = {
-  top: 'M31 16 L42 10 Q50 19 58 10 L69 16 L88 33 L77 46 L69 40 L69 90 L31 90 L31 40 L23 46 L12 33 Z',
-  bottom: 'M30 8 L70 8 L75 92 L56 92 L50 38 L44 92 L25 92 Z',
-  shoe: 'M10 64 Q12 49 25 47 L40 45 Q48 56 62 58 L82 62 Q91 64 91 74 L91 78 L10 78 Z',
-};
-
-function garment(shape, fill) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 100 100');
-  svg.setAttribute('class', 'garment');
-  const path = document.createElementNS(ns, 'path');
-  path.setAttribute('d', GARMENT_PATHS[shape]);
-  path.setAttribute('fill', fill);
-  path.setAttribute('stroke', 'rgb(0 0 0 / 14%)');
-  path.setAttribute('stroke-width', '1.2');
-  path.setAttribute('stroke-linejoin', 'round');
-  svg.append(path);
-  return svg;
-}
-
-function landingStage() {
-  const stage = h(
-    'div',
-    { class: 'stage', 'aria-hidden': 'true' },
-    h('div', { class: 'stage-glow' }),
-    STAGE_PIECES.map((piece, index) =>
-      h(
-        'div',
-        { class: `look look-${index + 1}`, style: { '--i': index } },
-        h('div', { class: `look-photo look-photo-${piece.tone}` }, garment(piece.shape, piece.hex), h('span', { class: 'scan' })),
-        h('div', { class: 'look-chip' }, h('span', { class: 'dot dot-sm', style: { background: piece.hex } }), h('strong', {}, piece.name), h('small', {}, hexLabel(piece.hex))),
-        h('span', { class: 'look-label' }, piece.label),
-      ),
-    ),
-    h('div', { class: 'float-pill pill-weather' }, h('span', { class: 'pill-icon' }, icon('cloud-sun')), h('div', {}, h('strong', {}, '18°C'), h('small', {}, 'Antalya'))),
-    h('div', { class: 'float-pill pill-match' }, h('span', { class: 'pill-icon' }, icon('sparkles')), h('div', {}, h('strong', {}, 'Renk uyumu'), h('small', {}, 'Lacivert + Bej + Beyaz'))),
-  );
-  return stage;
-}
-
 function renderLanding(error) {
-  const words = ['Sabah', '“ne giysem?”', 'derdine', 'son.'];
-  const stage = landingStage();
-  clear(
-    root,
-    h(
-      'main',
-      { class: 'landing' },
-      themeButton('landing-theme'),
-      h('div', { class: 'aurora', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
-      h('div', { class: 'grain', 'aria-hidden': 'true' }),
-      h(
-        'section',
-        { class: 'hero' },
-        h(
-          'div',
-          { class: 'hero-copy' },
-          h('div', { class: 'brand brand-large reveal', style: { '--i': 0 } }, h('span', { class: 'brand-mark' }, 'D'), 'Dolabım'),
-          h('p', { class: 'eyebrow reveal', style: { '--i': 1 } }, 'Kişisel dijital gardırobun'),
-          h(
-            'h1',
-            { class: 'headline' },
-            words.map((word, index) => [h(index === 1 ? 'em' : 'span', { class: 'word', style: { '--i': index + 2 } }, word), ' ']),
-          ),
-          h(
-            'p',
-            { class: 'lead reveal', style: { '--i': 6 } },
-            'Kıyafetlerinin fotoğrafını yükle; renklerini bulutta saniyeler içinde bulalım, havaya ve renk uyumuna göre sana kombin önerelim.',
-          ),
-          h(
-            'div',
-            { class: 'cta reveal', style: { '--i': 7 } },
-            h(
-              'button',
-              { class: 'btn btn-primary btn-large btn-shine', onclick: () => auth.signIn().catch(handleError) },
-              h('span', { class: 'ms-logo', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')),
-              'Microsoft ile giriş yap',
-            ),
-            h('span', { class: 'secure muted small' }, icon('lock'), 'Fotoğrafların yalnızca sende, kilitli depoda.'),
-          ),
-          error ? h('p', { class: 'form-error' }, error) : null,
-          h(
-            'ol',
-            { class: 'steps' },
-            [
-              ['camera', 'Çek', 'Kıyafetini fotoğrafla'],
-              ['palette', 'Analiz', 'Renk bulutta bulunur'],
-              ['shirt', 'Giy', 'Havaya göre kombin'],
-            ].map(([glyph, title, text], index) =>
-              h('li', { class: 'reveal', style: { '--i': 8 + index } }, h('span', { class: 'step-icon' }, icon(glyph)), h('div', {}, h('strong', {}, title), h('span', {}, text))),
-            ),
-          ),
-        ),
-        stage,
-      ),
-    ),
-  );
-  enableParallax(stage);
+  clear(root, landing(themeButton(), () => auth.signIn().catch(handleError), error));
+  playIntro();
 }
 
 function renderShell() {
@@ -388,7 +288,7 @@ function renderShell() {
     h(
       'header',
       { class: 'topbar' },
-      h('div', { class: 'brand' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }, 'D'), 'Dolabım'),
+      wordmark(),
       h(
         'nav',
         { class: 'tabs', 'aria-label': 'Bölümler' },
@@ -512,7 +412,7 @@ function renderWardrobe(container) {
       ? h(
           'div',
           { class: 'empty' },
-          h('div', { class: 'empty-icon' }, icon('hanger')),
+          h('img', { class: 'empty-art', src: '/empty/wardrobe.svg', alt: '', width: 176, height: 116 }),
           h('h3', {}, state.items.length === 0 ? 'Dolabın henüz boş' : 'Bu kategoride parça yok'),
           h('p', { class: 'muted' }, 'İpucu: Kıyafeti düz ve açık renkli bir zemine serip yukarıdan çek; renk daha doğru bulunur.'),
           h('button', { type: 'button', class: 'btn btn-primary', onclick: openUploadDialog }, icon('plus'), 'İlk fotoğrafı ekle'),
@@ -545,6 +445,10 @@ function itemCard(item, index = 0) {
         : h('div', { class: 'card-placeholder' }, icon('shirt')),
       processing ? h('span', { class: 'scan' }) : null,
       revealed ? h('span', { class: 'reveal-ring' }) : null,
+      revealed && item.colors?.length
+        ? h('span', { class: 'extracted', 'aria-hidden': 'true' }, item.colors.map((color, i) =>
+            h('i', { style: { backgroundColor: color.hex, '--i': i } })))
+        : null,
       h('span', { class: 'glare' }),
       processing ? h('div', { class: 'card-overlay' }, h('span', { class: 'pulse-dot' }), 'Renk analiz ediliyor…') : null,
       failed ? h('div', { class: 'card-overlay card-overlay-error' }, icon('alert'), 'Görsel okunamadı') : null,
@@ -880,7 +784,7 @@ function renderToday(container) {
       : h(
           'div',
           { class: 'empty' },
-          h('div', { class: 'empty-icon' }, icon('hanger')),
+          h('img', { class: 'empty-art', src: '/empty/today.svg', alt: '', width: 176, height: 116 }),
           h('h3', {}, 'Kombin için parça eksik'),
           h('p', { class: 'muted' }, missingMessage(missing)),
           h('button', { type: 'button', class: 'btn btn-primary', onclick: () => setView('wardrobe') }, 'Dolabıma git'),
@@ -936,7 +840,7 @@ function renderOutfits(container) {
       ? h(
           'div',
           { class: 'empty' },
-          h('div', { class: 'empty-icon' }, icon('layers')),
+          h('img', { class: 'empty-art', src: '/empty/outfits.svg', alt: '', width: 176, height: 116 }),
           h('h3', {}, 'Henüz kayıtlı kombinin yok'),
           h('p', { class: 'muted' }, 'Beğendiğin önerileri “Kombini kaydet” ile buraya ekleyebilirsin.'),
           h('button', { type: 'button', class: 'btn btn-primary', onclick: () => setView('today') }, icon('sparkles'), 'Kombin öner'),
@@ -1026,7 +930,7 @@ function renderStats(container) {
       ),
     ),
     stats.total === 0
-      ? h('div', { class: 'empty' }, h('div', { class: 'empty-icon' }, icon('chart')), h('h3', {}, 'Henüz veri yok'), h('p', { class: 'muted' }, 'Fotoğraf ekledikçe istatistiklerin burada görünecek.'))
+      ? h('div', { class: 'empty' }, h('img', { class: 'empty-art', src: '/empty/stats.svg', alt: '', width: 176, height: 116 }), h('h3', {}, 'Henüz veri yok'), h('p', { class: 'muted' }, 'Fotoğraf ekledikçe istatistiklerin burada görünecek.'))
       : h(
           'div',
           { class: 'panels' },
@@ -1054,8 +958,7 @@ function renderStats(container) {
 async function start() {
   initAnalytics();
   enableTilt(root);
-  playIntro();
-  clear(root, h('div', { class: 'boot' }, h('span', { class: 'brand-mark brand-pulse' }, 'D'), h('span', {}, 'Dolabım açılıyor…')));
+  clear(root, h('div', { class: 'boot' }, icon('brand', { className: 'brand-pulse' }), h('span', {}, 'Dolabım açılıyor…')));
   try {
     const { user, justSignedIn } = await auth.start();
     if (!user) {

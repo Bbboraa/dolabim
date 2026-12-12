@@ -49,6 +49,7 @@ const smallText = [
   ['warning', 'warning-soft'],
   ['info', 'info-soft'],
   ['on-inverse', 'inverse'],
+  ['button-text', 'button-bg'],
   ['on-accent', 'grad-1'],
   ['on-accent', 'danger-solid'],
   ['on-accent', 'success-solid'],

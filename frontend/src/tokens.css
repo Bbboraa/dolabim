@@ -1,10 +1,11 @@
 :root {
   --bg: #f6f0e8;
+  --button-bg: #472719;
+  --button-text: #fffaf4;
   --surface: #fffdfa;
   --surface-2: #f1e8dd;
   --surface-3: #e9ddcf;
   --glass: rgb(255 253 250 / 72%);
-  --glass-border: rgb(255 255 255 / 78%);
   --text: #1f1611;
   --muted: #6b5b4f;
   --line: #e7dccf;
@@ -38,30 +39,21 @@
   --toast-bg: rgb(31 22 17 / 92%);
   --toast-text: #fffdfa;
   --shimmer-hi: #faf4ec;
-  --stage-glow: rgb(255 255 255 / 85%);
   --swatch-edge: rgb(31 22 17 / 18%);
   --shadow-color: 31 22 17;
   --glow-1: rgb(201 162 122 / 18%);
   --glow-2: rgb(176 122 82 / 12%);
-  --landing-1: #fbf6f0;
-  --landing-2: #f3e9de;
-  --landing-3: #eadbcb;
-  --aurora-1: #e8c7a6;
-  --aurora-2: #eccdbd;
-  --aurora-3: #e2cfae;
-  --photo-1: #fdfaf5;
-  --photo-2: #ece2d5;
-  --grain-opacity: 0.18;
   color-scheme: light;
 }
 
 [data-theme='dark'] {
   --bg: #17110d;
+  --button-bg: #f8e9d7;
+  --button-text: #311e14;
   --surface: #211813;
   --surface-2: #2b201a;
   --surface-3: #352821;
   --glass: rgb(33 24 19 / 74%);
-  --glass-border: rgb(255 236 214 / 9%);
   --text: #f3e9df;
   --muted: #bfae9e;
   --line: #3a2c23;
@@ -95,31 +87,22 @@
   --toast-bg: #3a2c23;
   --toast-text: #f3e9df;
   --shimmer-hi: #3a2c23;
-  --stage-glow: rgb(201 162 122 / 16%);
   --swatch-edge: rgb(255 236 214 / 28%);
   --shadow-color: 0 0 0;
   --glow-1: rgb(201 162 122 / 10%);
   --glow-2: rgb(176 122 82 / 8%);
-  --landing-1: #1f1712;
-  --landing-2: #18120e;
-  --landing-3: #120d0a;
-  --aurora-1: #5a3a26;
-  --aurora-2: #4a2c22;
-  --aurora-3: #3f2d1d;
-  --photo-1: #2b201a;
-  --photo-2: #211813;
-  --grain-opacity: 0.08;
   color-scheme: dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --bg: #17110d;
+    --button-bg: #f8e9d7;
+    --button-text: #311e14;
     --surface: #211813;
     --surface-2: #2b201a;
     --surface-3: #352821;
     --glass: rgb(33 24 19 / 74%);
-    --glass-border: rgb(255 236 214 / 9%);
     --text: #f3e9df;
     --muted: #bfae9e;
     --line: #3a2c23;
@@ -153,20 +136,10 @@
     --toast-bg: #3a2c23;
     --toast-text: #f3e9df;
     --shimmer-hi: #3a2c23;
-    --stage-glow: rgb(201 162 122 / 16%);
     --swatch-edge: rgb(255 236 214 / 28%);
     --shadow-color: 0 0 0;
     --glow-1: rgb(201 162 122 / 10%);
     --glow-2: rgb(176 122 82 / 8%);
-    --landing-1: #1f1712;
-    --landing-2: #18120e;
-    --landing-3: #120d0a;
-    --aurora-1: #5a3a26;
-    --aurora-2: #4a2c22;
-    --aurora-3: #3f2d1d;
-    --photo-1: #2b201a;
-    --photo-2: #211813;
-    --grain-opacity: 0.08;
     color-scheme: dark;
   }
 }

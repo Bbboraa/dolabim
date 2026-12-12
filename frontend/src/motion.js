@@ -13,14 +13,22 @@ export function playIntro() {
   if (seen || reducedMotion()) return;
   const overlay = h(
     'div',
-    { class: 'intro', 'aria-hidden': 'true' },
+    { class: 'intro' },
     h('div', { class: 'door door-left' }, h('span', { class: 'door-handle' })),
     h('div', { class: 'door door-right' }, h('span', { class: 'door-handle' })),
-    h('div', { class: 'intro-brand' }, h('span', { class: 'brand-mark' }, 'D'), h('span', {}, 'Dolabım')),
+    h('div', { class: 'intro-brand', 'aria-hidden': 'true' }, 'Dolabım'),
+    h('button', { class: 'skip-intro', type: 'button', onclick: finish }, 'Atla'),
   );
-  document.body.append(overlay);
+  function finish() {
+    overlay.remove();
+    document.removeEventListener('keydown', finish);
+    document.removeEventListener('pointerdown', finish);
+  }
+  document.body.prepend(overlay);
+  document.addEventListener('keydown', finish);
+  document.addEventListener('pointerdown', finish);
   requestAnimationFrame(() => requestAnimationFrame(() => overlay.classList.add('intro-open')));
-  setTimeout(() => overlay.remove(), 1200);
+  setTimeout(finish, 1150);
 }
 
 export function enter(container, key) {
@@ -115,16 +123,5 @@ export function enableTilt(root) {
   root.addEventListener('pointerleave', () => {
     if (current) reset(current);
     current = null;
-  });
-}
-
-export function enableParallax(stage) {
-  if (!stage || reducedMotion() || !window.matchMedia('(hover: hover)').matches) return;
-  const host = stage.closest('.landing') || document;
-  host.addEventListener('pointermove', (event) => {
-    const x = event.clientX / window.innerWidth - 0.5;
-    const y = event.clientY / window.innerHeight - 0.5;
-    stage.style.setProperty('--px', x.toFixed(3));
-    stage.style.setProperty('--py', y.toFixed(3));
   });
 }
