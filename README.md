@@ -8,7 +8,7 @@ It is a multi-cloud term project. The site, API and database run on **Google Clo
 |---|---|
 | Live site | https://dolabim-4d79d5.web.app |
 | API | https://dolabim-api-liaviwayiq-ew.a.run.app (`/health` is public, everything under `/api` needs an Entra token) |
-| Demo video | _link to be added_ |
+| Demo video | https://youtu.be/tXYwVFBkRnQ |
 
 ## Features
 
