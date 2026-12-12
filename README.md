@@ -245,9 +245,11 @@ Tax                                 0
 
 ## Contributions
 
+This is a one-person project.
+
 | Member | Work |
 |---|---|
-| _Name_ | _To be added_ |
+| [Bbboraa](https://github.com/Bbboraa) | Everything: architecture, backend API, Lambda analyzer, web front end, Terraform, CI/CD, Entra ID and GA4 setup, testing, documentation and the demo video |
 
 ## Tear down
 
