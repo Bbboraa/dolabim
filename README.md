@@ -226,7 +226,11 @@ Google Cloud billing report for December 2026 (TRY 0.00, free trial credit untou
 
 ![Google Cloud billing report](docs/images/gcp-billing.jpg)
 
-AWS Cost Explorer for 1 to 12 December 2026, every service at USD 0:
+AWS Cost Explorer for the account since it was opened (USD 0.00 total):
+
+![AWS Cost Explorer](docs/images/aws-billing.jpg)
+
+The same check for 1 to 12 December 2026 from the CLI, every service at USD 0:
 
 ```text
 $ aws ce get-cost-and-usage --time-period Start=2026-12-01,End=2026-12-13 \
