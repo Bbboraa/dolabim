@@ -30,11 +30,3 @@ export function clear(element, ...children) {
   append(element, children);
   return element;
 }
-
-export function icon(name) {
-  const span = document.createElement('span');
-  span.className = 'icon';
-  span.setAttribute('aria-hidden', 'true');
-  span.textContent = name;
-  return span;
-}

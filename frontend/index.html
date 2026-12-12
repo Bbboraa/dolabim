@@ -2,16 +2,27 @@
 <html lang="tr">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="Dolabım: kıyafetlerini fotoğrafla ekle, renklerini otomatik bulalım, havaya göre kombin önerelim." />
-    <meta name="theme-color" content="#7a4b35" />
+    <meta name="theme-color" content="#7a4b35" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#211813" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preload" as="image" imagesrcset="/looks/askilar-800.webp 800w, /looks/askilar-1672.webp 1672w" imagesizes="(max-width: 760px) 100vw, 90vw" fetchpriority="high" />
     <title>Dolabım</title>
+    <script>
+      try {
+        const theme = localStorage.getItem('dolabim.theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
   </head>
   <body>
+    <a class="skip-link" href="#view">İçeriğe geç</a>
     <div id="app"></div>
     <div id="toast" class="toast-host" aria-live="polite"></div>
-    <dialog id="dialog" class="dialog"></dialog>
+    <dialog id="dialog" class="dialog" aria-labelledby="dialog-title"></dialog>
+    <dialog id="confirm" class="dialog dialog-confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text"></dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
