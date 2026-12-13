@@ -338,6 +338,14 @@ Amazon Simple Storage Service       0
 Tax                                 0
 ```
 
+## What I would improve
+
+- **More varied outfits.** The same well-matching shoes come up again and again. Pieces suggested recently should get a small penalty.
+- **Better weather rules.** Use the "feels like" temperature and add outerwear when it rains, not only below 15 °C.
+- **The user's own city.** Let the user pick a city instead of the fixed Antalya setting.
+- **Retries and alerts for the analyzer.** Send failed Lambda runs to a dead-letter queue and raise a CloudWatch alarm, so an item never stays in "processing".
+- **Smarter colour detection.** Cut out the background before counting colours, so busy photos give better results.
+
 ## Contributions
 
 This is a one-person project.
